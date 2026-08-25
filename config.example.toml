@@ -1,0 +1,57 @@
+# Copy this file to config.toml and adjust it before running.
+
+quote_currency = "USDT"
+symbols = ["BTC", "ETH", "SOL", "XRP", "BNB", "DOGE", "ADA", "AVAX", "LINK", "LTC"]
+notional_buckets = [100, 500, 1000, 2500, 5000]
+
+poll_interval_seconds = 3.0
+http_timeout_seconds = 8.0
+http_retries = 2
+stale_after_seconds = 12.0
+
+# First-stage top-of-book filter. A full depth request is only made above it.
+candidate_gross_bps = 10.0
+max_depth_candidates_per_scan = 24
+
+# Alerts are sent only above min_alert_net_bps. Smaller/negative candidates down
+# to record_min_net_bps are retained for analysis.
+min_alert_net_bps = 5.0
+record_min_net_bps = -20.0
+alert_cooldown_seconds = 300
+alert_improvement_bps = 5.0
+
+# Conservative estimates. Replace fee values with the rates of your accounts.
+rebalance_bps = 5.0
+safety_buffer_bps = 5.0
+perp_expected_close_slippage_bps = 4.0
+funding_holding_hours = 24.0
+funding_refresh_seconds = 60.0
+
+database_path = "data/arbitrage.sqlite3"
+log_level = "INFO"
+
+[markets]
+spot = true
+perpetual = true
+funding = true
+
+[exchanges.binance]
+enabled = true
+spot_taker_bps = 10.0
+perp_taker_bps = 5.0
+
+[exchanges.bybit]
+enabled = true
+spot_taker_bps = 10.0
+perp_taker_bps = 5.5
+
+[exchanges.okx]
+enabled = true
+spot_taker_bps = 10.0
+perp_taker_bps = 5.0
+
+[exchanges.mexc]
+enabled = true
+spot_taker_bps = 10.0
+perp_taker_bps = 6.0
+
