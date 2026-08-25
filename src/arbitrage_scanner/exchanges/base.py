@@ -22,9 +22,12 @@ class ExchangeClient(ABC):
         symbols: tuple[str, ...],
         quote_currency: str,
         funding_refresh_seconds: float,
+        excluded_symbols: tuple[str, ...] = (),
     ) -> None:
         self.http = http
         self.symbols = frozenset(symbols)
+        self.auto_discover = not self.symbols or "*" in self.symbols
+        self.excluded_symbols = frozenset(item.upper() for item in excluded_symbols)
         self.quote_currency = quote_currency
         self.funding_refresh_seconds = funding_refresh_seconds
 
@@ -41,7 +44,23 @@ class ExchangeClient(ABC):
         raise NotImplementedError
 
     def include_base(self, base: str) -> bool:
-        return base.upper() in self.symbols
+        normalized = base.upper().strip()
+        if not normalized or normalized == self.quote_currency:
+            return False
+        if normalized in self.excluded_symbols:
+            return False
+        if not self.auto_discover:
+            return normalized in self.symbols
+        # Common exchange-issued leveraged tokens. UP/DOWN require at least a
+        # three-character underlying prefix so legitimate short tickers such as
+        # JUP are not discarded.
+        leveraged_suffixes = ("3L", "3S", "5L", "5S", "BULL", "BEAR")
+        if normalized.endswith(leveraged_suffixes):
+            return False
+        for suffix in ("UP", "DOWN"):
+            if normalized.endswith(suffix) and len(normalized[: -len(suffix)]) >= 3:
+                return False
+        return len(normalized) <= 32 and normalized.replace("_", "").isalnum()
 
     @staticmethod
     def now() -> float:

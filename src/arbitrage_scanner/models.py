@@ -100,6 +100,9 @@ class Opportunity:
     net_bps: Decimal
     net_profit: Decimal
     age_seconds: Decimal
+    asset_verified: bool = True
+    capital_required: Decimal = ZERO
+    return_on_capital_bps: Decimal = ZERO
 
     @property
     def key(self) -> str:

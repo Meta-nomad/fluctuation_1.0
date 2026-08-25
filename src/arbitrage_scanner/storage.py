@@ -63,6 +63,8 @@ class ReportRow:
     max_net_bps: float
     median_profit: float
     max_profit: float
+    median_age_seconds: float
+    max_age_seconds: float
 
 
 class Storage:
@@ -141,23 +143,36 @@ class Storage:
             )
             self._connection.commit()
 
+    def prune(self, retention_days: int) -> None:
+        cutoff = time.time() - retention_days * 86400
+        with self._lock:
+            self._connection.execute(
+                "DELETE FROM opportunity_observations WHERE observed_at < ?", (cutoff,)
+            )
+            self._connection.execute("DELETE FROM scan_runs WHERE observed_at < ?", (cutoff,))
+            self._connection.commit()
+
     def report(self, hours: float, limit: int = 20) -> list[ReportRow]:
         since = time.time() - hours * 3600
         with self._lock:
             rows = self._connection.execute(
                 """
-                SELECT kind, pair, buy_exchange, sell_exchange, net_bps, net_profit
+                SELECT kind, pair, buy_exchange, sell_exchange,
+                       net_bps, net_profit, age_seconds
                 FROM opportunity_observations
                 WHERE observed_at >= ?
                 ORDER BY observed_at ASC
                 """,
                 (since,),
             ).fetchall()
-        grouped: dict[tuple[str, str, str, str], tuple[list[float], list[float]]] = {}
-        for kind, pair, buy, sell, net_bps, net_profit in rows:
-            values = grouped.setdefault((kind, pair, buy, sell), ([], []))
+        grouped: dict[
+            tuple[str, str, str, str], tuple[list[float], list[float], list[float]]
+        ] = {}
+        for kind, pair, buy, sell, net_bps, net_profit, age_seconds in rows:
+            values = grouped.setdefault((kind, pair, buy, sell), ([], [], []))
             values[0].append(float(net_bps))
             values[1].append(float(net_profit))
+            values[2].append(float(age_seconds))
         report_rows = [
             ReportRow(
                 kind=key[0],
@@ -169,8 +184,9 @@ class Storage:
                 max_net_bps=max(values[0]),
                 median_profit=statistics.median(values[1]),
                 max_profit=max(values[1]),
+                median_age_seconds=statistics.median(values[2]),
+                max_age_seconds=max(values[2]),
             )
             for key, values in grouped.items()
         ]
         return sorted(report_rows, key=lambda row: row.max_net_bps, reverse=True)[:limit]
-

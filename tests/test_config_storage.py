@@ -40,6 +40,37 @@ perp_taker_bps=5
             self.assertEqual(config.database_path, root / "data/test.sqlite3")
             self.assertEqual(config.symbols, ("BTC",))
 
+    def test_auto_discovery_and_alert_thresholds(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path = root / "config.toml"
+            config_path.write_text(
+                """
+symbols=["*"]
+trusted_symbols=["BTC"]
+notional_buckets=[100]
+unverified_alert_min_net_bps=100
+[markets]
+spot=true
+perpetual=false
+funding=false
+[exchanges.a]
+enabled=true
+spot_taker_bps=10
+perp_taker_bps=5
+[exchanges.b]
+enabled=true
+spot_taker_bps=10
+perp_taker_bps=5
+""",
+                encoding="utf-8",
+            )
+            config = load_config(config_path)
+            self.assertTrue(config.auto_discover)
+            self.assertTrue(config.asset_verified("BTC"))
+            self.assertFalse(config.asset_verified("RARE"))
+            self.assertEqual(config.alert_threshold_bps("RARE"), Decimal("100"))
+
 
 class StorageTests(unittest.TestCase):
     def test_round_trip_report(self) -> None:
@@ -72,8 +103,8 @@ class StorageTests(unittest.TestCase):
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0].observations, 1)
             self.assertEqual(rows[0].max_net_bps, 20.0)
+            self.assertEqual(rows[0].max_age_seconds, 3.0)
 
 
 if __name__ == "__main__":
     unittest.main()
-

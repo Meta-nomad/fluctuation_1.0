@@ -50,12 +50,37 @@ class ScannerConfig:
     log_level: str
     markets: MarketSettings
     exchanges: dict[str, ExchangeSettings]
+    excluded_symbols: tuple[str, ...] = ()
+    trusted_symbols: tuple[str, ...] = ()
+    min_top_book_notional: Decimal = Decimal("0")
+    max_candidate_gross_bps: Decimal = Decimal("100000")
+    max_routes_per_pair: int = 100
+    min_alert_age_seconds: float = 0.0
+    min_record_age_seconds: float = 0.0
+    record_interval_seconds: float = 0.0
+    unverified_alert_min_net_bps: Decimal = Decimal("100")
+    retention_days: int = 45
 
     def fee_bps(self, exchange: str, market: str) -> Decimal:
         settings = self.exchanges[exchange]
         if market == "spot":
             return settings.spot_taker_bps
         return settings.perp_taker_bps
+
+    @property
+    def auto_discover(self) -> bool:
+        return not self.symbols or "*" in self.symbols
+
+    def asset_verified(self, base: str) -> bool:
+        # A manually configured universe is treated as user-reviewed. In the
+        # automatic universe only the explicit trusted list is considered safe
+        # enough for the normal alert threshold.
+        return (not self.auto_discover) or base.upper() in self.trusted_symbols
+
+    def alert_threshold_bps(self, base: str) -> Decimal:
+        if self.asset_verified(base):
+            return self.min_alert_net_bps
+        return max(self.min_alert_net_bps, self.unverified_alert_min_net_bps)
 
 
 def load_dotenv(path: Path) -> None:
@@ -124,20 +149,45 @@ def load_config(path: str | Path) -> ScannerConfig:
             funding=bool(market_raw.get("funding", True)),
         ),
         exchanges=exchange_settings,
+        excluded_symbols=tuple(
+            str(item).upper() for item in raw.get("excluded_symbols", [])
+        ),
+        trusted_symbols=tuple(
+            str(item).upper() for item in raw.get("trusted_symbols", [])
+        ),
+        min_top_book_notional=_d(raw.get("min_top_book_notional", 0)),
+        max_candidate_gross_bps=_d(raw.get("max_candidate_gross_bps", 100000)),
+        max_routes_per_pair=int(raw.get("max_routes_per_pair", 100)),
+        min_alert_age_seconds=float(raw.get("min_alert_age_seconds", 0)),
+        min_record_age_seconds=float(raw.get("min_record_age_seconds", 0)),
+        record_interval_seconds=float(raw.get("record_interval_seconds", 0)),
+        unverified_alert_min_net_bps=_d(
+            raw.get("unverified_alert_min_net_bps", 100)
+        ),
+        retention_days=int(raw.get("retention_days", 45)),
     )
     _validate(config)
     return config
 
 
 def _validate(config: ScannerConfig) -> None:
-    if not config.symbols:
-        raise ValueError("symbols must not be empty")
     if not config.notional_buckets or any(item <= 0 for item in config.notional_buckets):
         raise ValueError("notional_buckets must contain positive values")
     if config.poll_interval_seconds <= 0:
         raise ValueError("poll_interval_seconds must be positive")
     if config.max_depth_candidates_per_scan < 1:
         raise ValueError("max_depth_candidates_per_scan must be at least 1")
+    if config.max_routes_per_pair < 1:
+        raise ValueError("max_routes_per_pair must be at least 1")
+    if config.max_candidate_gross_bps <= config.candidate_gross_bps:
+        raise ValueError("max_candidate_gross_bps must exceed candidate_gross_bps")
+    if min(
+        config.min_alert_age_seconds,
+        config.min_record_age_seconds,
+        config.record_interval_seconds,
+    ) < 0:
+        raise ValueError("observation timing values must not be negative")
+    if config.retention_days < 1:
+        raise ValueError("retention_days must be at least 1")
     if sum(1 for item in config.exchanges.values() if item.enabled) < 2:
         raise ValueError("Enable at least two exchanges for cross-exchange scanning")
-

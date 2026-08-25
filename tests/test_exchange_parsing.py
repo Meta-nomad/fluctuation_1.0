@@ -56,6 +56,22 @@ class ExchangeParsingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(list(quotes), ["BTC"])
         self.assertEqual(quotes["BTC"].ask, Decimal("101"))
 
+    async def test_auto_discovery_filters_leveraged_and_excluded_tokens(self) -> None:
+        rows = []
+        for symbol in ("BTCUSDT", "JUPUSDT", "BTC3LUSDT", "SCAMUSDT"):
+            rows.append(
+                {
+                    "symbol": symbol,
+                    "bidPrice": "1",
+                    "bidQty": "100",
+                    "askPrice": "1.01",
+                    "askQty": "100",
+                }
+            )
+        client = BinanceClient(FakeHTTP([rows]), ("*",), "USDT", 60, ("SCAM",))
+        quotes = await client.fetch_spot_quotes()
+        self.assertEqual(set(quotes), {"BTC", "JUP"})
+
     async def test_binance_perp_funding_interval(self) -> None:
         http = RouteHTTP(
             {

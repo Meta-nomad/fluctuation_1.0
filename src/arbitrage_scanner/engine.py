@@ -38,6 +38,16 @@ class OpportunityEngine:
                 if buy.exchange == sell.exchange or buy.ask <= ZERO or sell.bid <= ZERO:
                     continue
                 price_gap_bps = (sell.bid / buy.ask - ONE) * BPS
+                if price_gap_bps > self.config.max_candidate_gross_bps:
+                    # Extreme discrepancies in an automatically discovered
+                    # universe are usually stale markets or ticker collisions.
+                    continue
+                top_book_notional = min(
+                    buy.ask * buy.ask_size,
+                    sell.bid * sell.bid_size,
+                )
+                if top_book_notional < self.config.min_top_book_notional:
+                    continue
                 funding_bps = self.projected_funding_bps(buy, sell)
 
                 if market == MarketKind.SPOT:
@@ -90,9 +100,20 @@ class OpportunityEngine:
                         )
                         candidates[candidate.key] = candidate
 
-        return sorted(
+        ranked = sorted(
             candidates.values(), key=lambda item: item.approximate_score_bps, reverse=True
-        )[: self.config.max_depth_candidates_per_scan]
+        )
+        selected: list[Candidate] = []
+        per_pair: dict[tuple[OpportunityKind, str], int] = defaultdict(int)
+        for candidate in ranked:
+            group = (candidate.kind, candidate.buy.pair)
+            if per_pair[group] >= self.config.max_routes_per_pair:
+                continue
+            selected.append(candidate)
+            per_pair[group] += 1
+            if len(selected) >= self.config.max_depth_candidates_per_scan:
+                break
+        return selected
 
     def projected_funding_bps(self, buy: Quote, sell: Quote) -> Decimal:
         """Projected long-cheap/short-expensive funding for the configured horizon.
@@ -183,6 +204,8 @@ class OpportunityEngine:
         fee_bps = fees / buy_cost * BPS
         other_cost_bps = other_cost / buy_cost * BPS
         net_bps = net_profit / buy_cost * BPS
+        capital_required = buy_cost * Decimal("2")
+        return_on_capital_bps = net_profit / capital_required * BPS
 
         return Opportunity(
             observed_at=time.time(),
@@ -204,6 +227,9 @@ class OpportunityEngine:
             net_bps=net_bps,
             net_profit=net_profit,
             age_seconds=age_seconds,
+            asset_verified=self.config.asset_verified(candidate.buy.base),
+            capital_required=capital_required,
+            return_on_capital_bps=return_on_capital_bps,
         )
 
 

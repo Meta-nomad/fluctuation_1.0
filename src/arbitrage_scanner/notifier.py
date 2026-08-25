@@ -64,9 +64,15 @@ class TelegramNotifier:
             "perp_gap": "PERP–PERP",
             "funding": "FUNDING",
         }
+        identity = (
+            "Актив: проверенный список"
+            if item.asset_verified
+            else "⚠️ Актив не проверен: сверить contract address и сети"
+        )
         return "\n".join(
             (
                 f"{names[item.kind.value]} · {item.pair}",
+                identity,
                 f"Купить: {item.buy_exchange.upper()} @ {item.buy_vwap:.8f}",
                 f"Продать: {item.sell_exchange.upper()} @ {item.sell_vwap:.8f}",
                 f"Объём: {item.notional_used:.2f} USDT",
@@ -74,8 +80,9 @@ class TelegramNotifier:
                 f"Funding-сценарий: {item.funding_projection_bps / Decimal('100'):.3f}%",
                 f"Расчётный чистый: {item.net_bps / Decimal('100'):.3f}%",
                 f"Расчётная прибыль: {item.net_profit:.2f} USDT",
+                f"Требуемый капитал (консервативно): {item.capital_required:.2f} USDT",
+                f"Доход на общий капитал: {item.return_on_capital_bps / Decimal('100'):.3f}%",
                 f"Сигнал наблюдается: {item.age_seconds:.0f} сек.",
                 "Теневой расчёт — не команда на сделку.",
             )
         )
-

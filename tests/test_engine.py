@@ -148,6 +148,8 @@ class OpportunityMathTests(unittest.TestCase):
         # Sell commission is charged on proceeds, so the exact result is 29.94 bps.
         self.assertAlmostEqual(float(result.net_bps), 29.94, places=2)
         self.assertAlmostEqual(float(result.net_profit), 2.994, places=3)
+        self.assertEqual(result.capital_required, D("2000"))
+        self.assertAlmostEqual(float(result.return_on_capital_bps), 14.97, places=2)
 
     def test_funding_normalizes_different_intervals(self) -> None:
         engine = OpportunityEngine(make_config())

@@ -35,6 +35,10 @@ class MexcClient(ExchangeClient):
         self._contract_sizes_loaded_at = time.time()
 
     async def _refresh_funding(self) -> None:
+        # The bulk ticker already carries current rates for most contracts.
+        # Avoid one request per symbol in the automatically discovered universe.
+        if self.auto_discover:
+            return
         if time.time() - self._funding_loaded_at < self.funding_refresh_seconds:
             return
 

@@ -62,7 +62,8 @@ async def command_once(config_path: str, as_json: bool) -> int:
         else:
             print(
                 f"Quotes: {result.quotes}; candidates: {result.candidates}; "
-                f"recorded: {len(result.opportunities)}; errors: {result.errors}"
+                f"recorded: {result.recorded}; alertable: {result.alertable}; "
+                f"errors: {result.errors}"
             )
             for item in result.opportunities[:20]:
                 print(
@@ -98,14 +99,16 @@ def command_report(config_path: str, hours: float, limit: int) -> int:
         print(f"No recorded candidates in the last {hours:g} hours.")
         return 0
     print(
-        "kind       pair         route                 obs  median bps  max bps  median pnl  max pnl"
+        "kind       pair         route                 obs  median bps  max bps  "
+        "median pnl  max pnl  max age"
     )
     for row in rows:
         route = f"{row.buy_exchange}->{row.sell_exchange}"
         print(
             f"{row.kind:10} {row.pair:12} {route:21} {row.observations:4d} "
             f"{row.median_net_bps:10.2f} {row.max_net_bps:8.2f} "
-            f"{row.median_profit:11.4f} {row.max_profit:8.4f}"
+            f"{row.median_profit:11.4f} {row.max_profit:8.4f} "
+            f"{row.max_age_seconds:7.0f}s"
         )
     print("Observations are overlapping snapshots and must not be summed as realized PnL.")
     return 0
@@ -131,4 +134,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

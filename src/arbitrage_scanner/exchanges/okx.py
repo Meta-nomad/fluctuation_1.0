@@ -45,6 +45,11 @@ class OkxClient(ExchangeClient):
         return payload.get("data", [])
 
     async def _refresh_funding(self) -> None:
+        # OKX exposes this endpoint per instrument. Querying every discovered
+        # market would create hundreds of requests per refresh, so automatic
+        # mode keeps funding unset and focuses on price-gap scanning.
+        if self.auto_discover:
+            return
         if time.time() - self._funding_loaded_at < self.funding_refresh_seconds:
             return
 

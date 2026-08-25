@@ -3,6 +3,7 @@ from __future__ import annotations
 import tempfile
 import time
 import unittest
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
@@ -104,7 +105,29 @@ class ServiceIntegrationTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 await service.close()
 
+    async def test_persistence_gate_prevents_first_tick_recording(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            "os.environ",
+            {"TELEGRAM_BOT_TOKEN": "", "TELEGRAM_CHAT_ID": ""},
+        ):
+            gated = replace(
+                config(Path(directory) / "scan.sqlite3"),
+                min_record_age_seconds=10,
+                min_alert_age_seconds=10,
+            )
+            service = ScannerService(gated)
+            service.clients = {
+                "binance": FakeVenue("binance", "99.9", "100"),
+                "bybit": FakeVenue("bybit", "100.6", "100.7"),
+            }
+            try:
+                result = await service.scan_once()
+                self.assertEqual(len(result.opportunities), 2)
+                self.assertEqual(result.recorded, 0)
+                self.assertEqual(service.storage.report(hours=1), [])
+            finally:
+                await service.close()
+
 
 if __name__ == "__main__":
     unittest.main()
-

@@ -1,24 +1,43 @@
-# Copy this file to config.toml and adjust it before running.
+# Version 2: copy this file to config.toml and adjust it before running.
 
 quote_currency = "USDT"
-symbols = ["BTC", "ETH", "SOL", "XRP", "BNB", "DOGE", "ADA", "AVAX", "LINK", "LTC"]
-notional_buckets = [100, 500, 1000, 2500, 5000]
+# "*" discovers every available USDT pair automatically. Replace it with an
+# explicit list such as ["BTC", "ETH"] to return to watchlist mode.
+symbols = ["*"]
+excluded_symbols = []
 
-poll_interval_seconds = 3.0
+# Only these automatic-universe assets use the normal alert threshold. Other
+# assets are still scanned and stored, but require unverified_alert_min_net_bps.
+trusted_symbols = ["BTC", "ETH", "SOL", "XRP", "BNB", "DOGE", "ADA", "AVAX", "LINK", "LTC"]
+
+notional_buckets = [100, 250, 500, 1000, 2500]
+
+poll_interval_seconds = 5.0
 http_timeout_seconds = 8.0
 http_retries = 2
 stale_after_seconds = 12.0
 
 # First-stage top-of-book filter. A full depth request is only made above it.
-candidate_gross_bps = 10.0
-max_depth_candidates_per_scan = 24
+candidate_gross_bps = 30.0
+max_candidate_gross_bps = 5000.0
+min_top_book_notional = 50.0
+max_depth_candidates_per_scan = 20
+max_routes_per_pair = 2
 
-# Alerts are sent only above min_alert_net_bps. Smaller/negative candidates down
-# to record_min_net_bps are retained for analysis.
-min_alert_net_bps = 5.0
-record_min_net_bps = -20.0
+# Normal alerts start at 0.30% net. Unknown assets need at least 1.00% and are
+# explicitly marked CHECK_TOKEN. No alert is sent before the gap survives 10s.
+min_alert_net_bps = 30.0
+unverified_alert_min_net_bps = 100.0
+min_alert_age_seconds = 10.0
+
+# Positive candidates surviving 5s are sampled once per 30s, preventing a
+# month-long Railway database from growing by tens of millions of rows.
+record_min_net_bps = 0.0
+min_record_age_seconds = 5.0
+record_interval_seconds = 30.0
+retention_days = 45
 alert_cooldown_seconds = 300
-alert_improvement_bps = 5.0
+alert_improvement_bps = 20.0
 
 # Conservative estimates. Replace fee values with the rates of your accounts.
 rebalance_bps = 5.0
@@ -33,7 +52,9 @@ log_level = "INFO"
 [markets]
 spot = true
 perpetual = true
-funding = true
+# Automatic mode focuses on executable price gaps. Funding can be enabled for
+# a manually reviewed symbol list.
+funding = false
 
 [exchanges.binance]
 enabled = true
@@ -54,4 +75,3 @@ perp_taker_bps = 5.0
 enabled = true
 spot_taker_bps = 10.0
 perp_taker_bps = 6.0
-

@@ -25,6 +25,8 @@ class ScanResult:
     candidates: int
     opportunities: tuple[Opportunity, ...]
     errors: int
+    recorded: int = 0
+    alertable: int = 0
 
 
 class ScannerService:
@@ -43,6 +45,8 @@ class ScannerService:
             improvement_bps=config.alert_improvement_bps,
         )
         self._candidate_since: dict[str, float] = {}
+        self._last_recorded: dict[str, float] = {}
+        self._last_pruned_at = 0.0
 
     def _build_clients(self) -> dict[str, ExchangeClient]:
         classes = {
@@ -64,6 +68,7 @@ class ScannerService:
                 self.config.symbols,
                 self.config.quote_currency,
                 self.config.funding_refresh_seconds,
+                self.config.excluded_symbols,
             )
         if len(result) < 2:
             raise ValueError("At least two supported exchanges must be enabled")
@@ -134,6 +139,7 @@ class ScannerService:
         errors += book_errors
 
         opportunities: list[Opportunity] = []
+        to_record: list[Opportunity] = []
         best_alerts: dict[str, Opportunity] = {}
         now = time.time()
         for candidate in candidates:
@@ -156,18 +162,32 @@ class ScannerService:
                 if item is None or item.net_bps < self.config.record_min_net_bps:
                     continue
                 opportunities.append(item)
-                if item.net_bps >= self.config.min_alert_net_bps:
+                if (
+                    item.age_seconds >= Decimal(str(self.config.min_record_age_seconds))
+                    and now - self._last_recorded.get(item.key, 0.0)
+                    >= self.config.record_interval_seconds
+                ):
+                    to_record.append(item)
+                    self._last_recorded[item.key] = now
+                alert_threshold = self.config.alert_threshold_bps(candidate.buy.base)
+                if (
+                    item.net_bps >= alert_threshold
+                    and item.age_seconds >= Decimal(str(self.config.min_alert_age_seconds))
+                ):
                     previous = best_alerts.get(candidate.key)
                     if previous is None or item.net_profit > previous.net_profit:
                         best_alerts[candidate.key] = item
 
-        self.storage.save_opportunities(opportunities)
+        self.storage.save_opportunities(to_record)
         self.storage.save_scan_run(
             quote_count=len(quotes),
             candidate_count=len(candidates),
-            opportunity_count=len(opportunities),
+            opportunity_count=len(to_record),
             error_count=errors,
         )
+        if now - self._last_pruned_at >= 86400:
+            self.storage.prune(self.config.retention_days)
+            self._last_pruned_at = now
         if best_alerts:
             await asyncio.gather(
                 *(self.notifier.notify(item) for item in best_alerts.values())
@@ -180,35 +200,32 @@ class ScannerService:
                 sorted(opportunities, key=lambda item: item.net_profit, reverse=True)
             ),
             errors=errors,
+            recorded=len(to_record),
+            alertable=len(best_alerts),
         )
 
     async def run_forever(self) -> None:
         LOGGER.info(
-            "Scanner started: exchanges=%s symbols=%s telegram=%s",
+            "Scanner started: exchanges=%s universe=%s telegram=%s",
             ",".join(self.clients),
-            ",".join(self.config.symbols),
+            "AUTO" if self.config.auto_discover else ",".join(self.config.symbols),
             "on" if self.notifier.enabled else "off",
         )
         while True:
             started = time.monotonic()
             try:
                 result = await self.scan_once()
-                alertable = sum(
-                    1
-                    for item in result.opportunities
-                    if item.net_bps >= self.config.min_alert_net_bps
-                )
                 LOGGER.info(
                     "scan quotes=%d candidates=%d recorded=%d alertable=%d errors=%d",
                     result.quotes,
                     result.candidates,
-                    len(result.opportunities),
-                    alertable,
+                    result.recorded,
+                    result.alertable,
                     result.errors,
                 )
                 for item in result.opportunities[:3]:
                     LOGGER.info(
-                        "  %s %s %s->%s N=%s net=%+.2f bps PnL=%+.4f",
+                        "  %s %s %s->%s N=%s net=%+.2f bps PnL=%+.4f age=%.0fs %s",
                         item.kind.value,
                         item.pair,
                         item.buy_exchange,
@@ -216,6 +233,8 @@ class ScannerService:
                         item.notional_used,
                         item.net_bps,
                         item.net_profit,
+                        item.age_seconds,
+                        "VERIFIED" if item.asset_verified else "CHECK_TOKEN",
                     )
             except asyncio.CancelledError:
                 raise
@@ -223,4 +242,3 @@ class ScannerService:
                 LOGGER.exception("Unexpected scan failure")
             elapsed = time.monotonic() - started
             await asyncio.sleep(max(0.0, self.config.poll_interval_seconds - elapsed))
-
