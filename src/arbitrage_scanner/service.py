@@ -225,11 +225,16 @@ class ScannerService:
                 )
                 for item in result.opportunities[:3]:
                     LOGGER.info(
-                        "  %s %s %s->%s N=%s net=%+.2f bps PnL=%+.4f age=%.0fs %s",
+                        "  %s %s %s[%s]@%s -> %s[%s]@%s N=%s net=%+.2f bps "
+                        "PnL=%+.4f age=%.0fs %s",
                         item.kind.value,
                         item.pair,
                         item.buy_exchange,
+                        item.buy_symbol,
+                        item.buy_vwap,
                         item.sell_exchange,
+                        item.sell_symbol,
+                        item.sell_vwap,
                         item.notional_used,
                         item.net_bps,
                         item.net_profit,

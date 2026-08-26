@@ -95,6 +95,13 @@ class ExchangeClient(ABC):
             raise ExchangeParseError(
                 f"{self.name} returned an empty {quote.market} book for {quote.venue_symbol}"
             )
+        best_bid = max(item.price for item in parsed_bids)
+        best_ask = min(item.price for item in parsed_asks)
+        if best_bid >= best_ask:
+            raise ExchangeParseError(
+                f"{self.name} returned a crossed {quote.market} book for "
+                f"{quote.venue_symbol}: bid={best_bid} ask={best_ask}"
+            )
         return OrderBook(
             exchange=self.name,
             market=quote.market,

@@ -32,6 +32,28 @@ class RouteHTTP:
 
 
 class ExchangeParsingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_binance_excludes_inactive_and_wrong_quote_markets(self) -> None:
+        http = RouteHTTP(
+            {
+                "/ticker/bookTicker": [
+                    {"symbol": "QNTUSDT", "bidPrice": "63", "bidQty": "10", "askPrice": "64", "askQty": "10"},
+                    {"symbol": "BTCUSDT", "bidPrice": "100", "bidQty": "10", "askPrice": "101", "askQty": "10"},
+                ],
+                "/exchangeInfo": {
+                    "symbols": [
+                        {"symbol": "QNTUSDT", "status": "BREAK", "quoteAsset": "USDT", "contractType": "PERPETUAL"},
+                        {"symbol": "BTCUSDT", "status": "TRADING", "quoteAsset": "USDT", "contractType": "PERPETUAL"},
+                        {"symbol": "QNTUSDC", "status": "TRADING", "quoteAsset": "USDC", "contractType": "PERPETUAL"},
+                    ]
+                },
+                "/premiumIndex": [],
+                "/fundingInfo": [],
+            }
+        )
+        client = BinanceClient(http, ("*",), "USDT", 60)
+        quotes = await client.fetch_perp_quotes()
+        self.assertEqual(set(quotes), {"BTC"})
+
     async def test_binance_filters_symbols(self) -> None:
         http = FakeHTTP(
             [[

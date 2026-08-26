@@ -18,6 +18,8 @@ class OkxClient(ExchangeClient):
         self._funding_cache: dict[str, tuple[Decimal | None, Decimal, int | None]] = {}
         self._funding_loaded_at = 0.0
         self._contract_sizes: dict[str, Decimal] = {}
+        self._active_perp_symbols: set[str] = set()
+        self._active_spot_symbols: set[str] = set()
         self._contract_sizes_loaded_at = 0.0
 
     async def _refresh_contract_sizes(self) -> None:
@@ -29,12 +31,39 @@ class OkxClient(ExchangeClient):
         data = payload.get("data", []) if isinstance(payload, dict) else []
         for item in data:
             symbol = str(item.get("instId", ""))
+            parts = symbol.split("-")
+            state = str(item.get("state", "live")).lower()
+            settle = str(item.get("settleCcy", self.quote_currency)).upper()
+            contract_type = str(item.get("ctType", "linear")).lower()
+            if not (
+                len(parts) == 3
+                and parts[1] == self.quote_currency
+                and parts[2] == "SWAP"
+                and state == "live"
+                and settle == self.quote_currency
+                and contract_type == "linear"
+            ):
+                continue
+            self._active_perp_symbols.add(symbol)
             contract_value = self.dec(item.get("ctVal"))
             contract_multiplier = self.dec(item.get("ctMult"), Decimal("1"))
             size = contract_value * contract_multiplier
             if size > ZERO:
                 self._contract_sizes[symbol] = size
         self._contract_sizes_loaded_at = time.time()
+
+    async def _refresh_spot_instruments(self) -> None:
+        payload = await self.http.get_json(
+            f"{self.BASE}/api/v5/public/instruments", {"instType": "SPOT"}
+        )
+        data = payload.get("data", []) if isinstance(payload, dict) else []
+        self._active_spot_symbols = {
+            str(item.get("instId", ""))
+            for item in data
+            if str(item.get("state", "live")).lower() == "live"
+            and str(item.get("quoteCcy", self.quote_currency)).upper()
+            == self.quote_currency
+        }
 
     async def _fetch_tickers(self, inst_type: str) -> list[dict]:
         payload = await self.http.get_json(
@@ -92,6 +121,8 @@ class OkxClient(ExchangeClient):
             parts = str(item.get("instId", "")).split("-")
             if len(parts) != 2 or parts[1] != self.quote_currency:
                 continue
+            if self._active_spot_symbols and str(item.get("instId")) not in self._active_spot_symbols:
+                continue
             base = parts[0]
             if not self.include_base(base):
                 continue
@@ -121,6 +152,8 @@ class OkxClient(ExchangeClient):
             symbol = str(item.get("instId", ""))
             parts = symbol.split("-")
             if len(parts) != 3 or parts[1] != self.quote_currency or parts[2] != "SWAP":
+                continue
+            if self._active_perp_symbols and symbol not in self._active_perp_symbols:
                 continue
             base = parts[0]
             if not self.include_base(base):
@@ -154,6 +187,10 @@ class OkxClient(ExchangeClient):
         return result
 
     async def fetch_spot_quotes(self) -> dict[str, Quote]:
+        try:
+            await self._refresh_spot_instruments()
+        except Exception:
+            self._active_spot_symbols = set()
         return self._parse_spot(await self._fetch_tickers("SPOT"))
 
     async def fetch_perp_quotes(self) -> dict[str, Quote]:

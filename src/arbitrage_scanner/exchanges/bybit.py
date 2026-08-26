@@ -15,6 +15,8 @@ class BybitClient(ExchangeClient):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._funding_intervals: dict[str, Decimal] = {}
+        self._active_linear_symbols: set[str] = set()
+        self._active_spot_symbols: set[str] = set()
         self._intervals_loaded_at = 0.0
 
     async def _load_funding_intervals(self) -> None:
@@ -27,10 +29,33 @@ class BybitClient(ExchangeClient):
         items = payload.get("result", {}).get("list", []) if isinstance(payload, dict) else []
         for item in items:
             symbol = str(item.get("symbol", ""))
+            status = str(item.get("status", "Trading")).upper()
+            quote_coin = str(item.get("quoteCoin", self.quote_currency)).upper()
+            contract_type = str(item.get("contractType", "LinearPerpetual")).upper()
+            if (
+                status == "TRADING"
+                and quote_coin == self.quote_currency
+                and contract_type == "LINEARPERPETUAL"
+            ):
+                self._active_linear_symbols.add(symbol)
             minutes = self.dec(item.get("fundingInterval"))
             if minutes > ZERO:
                 self._funding_intervals[symbol] = minutes / Decimal("60")
         self._intervals_loaded_at = time.time()
+
+    async def _load_spot_instruments(self) -> None:
+        payload = await self.http.get_json(
+            f"{self.BASE}/v5/market/instruments-info",
+            {"category": "spot", "limit": 1000},
+        )
+        items = payload.get("result", {}).get("list", []) if isinstance(payload, dict) else []
+        self._active_spot_symbols = {
+            str(item.get("symbol", ""))
+            for item in items
+            if str(item.get("status", "Trading")).upper() == "TRADING"
+            and str(item.get("quoteCoin", self.quote_currency)).upper()
+            == self.quote_currency
+        }
 
     async def _fetch_tickers(self, category: str) -> list[dict]:
         payload = await self.http.get_json(
@@ -45,6 +70,13 @@ class BybitClient(ExchangeClient):
         result: dict[str, Quote] = {}
         for item in items:
             symbol = str(item.get("symbol", ""))
+            active_symbols = (
+                self._active_spot_symbols
+                if market == MarketKind.SPOT
+                else self._active_linear_symbols
+            )
+            if active_symbols and symbol not in active_symbols:
+                continue
             if not symbol.endswith(self.quote_currency):
                 continue
             base = symbol[: -len(self.quote_currency)]
@@ -80,6 +112,10 @@ class BybitClient(ExchangeClient):
         return result
 
     async def fetch_spot_quotes(self) -> dict[str, Quote]:
+        try:
+            await self._load_spot_instruments()
+        except Exception:
+            self._active_spot_symbols = set()
         return self._parse_quotes(await self._fetch_tickers("spot"), MarketKind.SPOT)
 
     async def fetch_perp_quotes(self) -> dict[str, Quote]:
@@ -100,4 +136,3 @@ class BybitClient(ExchangeClient):
             raise ExchangeParseError("Bybit returned an invalid order book")
         data = payload.get("result", {})
         return self.build_book(quote, data.get("b", []), data.get("a", []))
-

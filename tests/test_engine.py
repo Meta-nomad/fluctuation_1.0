@@ -126,6 +126,23 @@ class OrderBookMathTests(unittest.TestCase):
 
 
 class OpportunityMathTests(unittest.TestCase):
+    def test_never_compares_usdt_with_usdc(self) -> None:
+        engine = OpportunityEngine(make_config())
+        usdt = quote("alpha", MarketKind.PERP, "99", "100")
+        usdc = Quote(
+            exchange="beta",
+            market=MarketKind.PERP,
+            base="BTC",
+            quote="USDC",
+            venue_symbol="BTCUSDC",
+            bid=D("120"),
+            ask=D("121"),
+            bid_size=D("10"),
+            ask_size=D("10"),
+            received_at=time.time(),
+        )
+        self.assertEqual(engine.find_candidates([usdt, usdc]), [])
+
     def test_spot_costs_and_profit(self) -> None:
         engine = OpportunityEngine(make_config())
         buy_quote = quote("alpha", MarketKind.SPOT, "99.9", "100")

@@ -73,8 +73,8 @@ class TelegramNotifier:
             (
                 f"{names[item.kind.value]} · {item.pair}",
                 identity,
-                f"Купить: {item.buy_exchange.upper()} @ {item.buy_vwap:.8f}",
-                f"Продать: {item.sell_exchange.upper()} @ {item.sell_vwap:.8f}",
+                f"Купить: {item.buy_exchange.upper()} [{item.buy_symbol}] @ {item.buy_vwap:.8f}",
+                f"Продать: {item.sell_exchange.upper()} [{item.sell_symbol}] @ {item.sell_vwap:.8f}",
                 f"Объём: {item.notional_used:.2f} USDT",
                 f"Грязный гэп: {item.gross_bps / Decimal('100'):.3f}%",
                 f"Funding-сценарий: {item.funding_projection_bps / Decimal('100'):.3f}%",

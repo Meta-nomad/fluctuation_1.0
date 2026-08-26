@@ -19,6 +19,8 @@ class MexcClient(ExchangeClient):
         self._funding_cache: dict[str, tuple[Decimal | None, Decimal, int | None]] = {}
         self._funding_loaded_at = 0.0
         self._contract_sizes: dict[str, Decimal] = {}
+        self._active_perp_symbols: set[str] = set()
+        self._active_spot_symbols: set[str] = set()
         self._contract_sizes_loaded_at = 0.0
 
     async def _refresh_contract_sizes(self) -> None:
@@ -29,10 +31,26 @@ class MexcClient(ExchangeClient):
             data = payload.get("data", [])
             for item in data if isinstance(data, list) else [data]:
                 symbol = str(item.get("symbol", ""))
+                state = str(item.get("state", "0")).upper()
+                if state not in {"0", "1", "TRADING", "ENABLED", "ONLINE"}:
+                    continue
+                self._active_perp_symbols.add(symbol)
                 size = self.dec(item.get("contractSize"))
                 if size > ZERO:
                     self._contract_sizes[symbol] = size
         self._contract_sizes_loaded_at = time.time()
+
+    async def _refresh_spot_instruments(self) -> None:
+        payload = await self.http.get_json(f"{self.SPOT_BASE}/api/v3/exchangeInfo")
+        items = payload.get("symbols", []) if isinstance(payload, dict) else []
+        self._active_spot_symbols = {
+            str(item.get("symbol", ""))
+            for item in items
+            if str(item.get("quoteAsset", "")).upper() == self.quote_currency
+            and str(item.get("status", "ENABLED")).upper()
+            in {"1", "TRADING", "ENABLED", "ONLINE"}
+            and bool(item.get("isSpotTradingAllowed", True))
+        }
 
     async def _refresh_funding(self) -> None:
         # The bulk ticker already carries current rates for most contracts.
@@ -68,10 +86,16 @@ class MexcClient(ExchangeClient):
 
     async def fetch_spot_quotes(self) -> dict[str, Quote]:
         payload = await self.http.get_json(f"{self.SPOT_BASE}/api/v3/ticker/bookTicker")
+        try:
+            await self._refresh_spot_instruments()
+        except Exception:
+            self._active_spot_symbols = set()
         received = self.now()
         result: dict[str, Quote] = {}
         for item in payload if isinstance(payload, list) else [payload]:
             symbol = str(item.get("symbol", ""))
+            if self._active_spot_symbols and symbol not in self._active_spot_symbols:
+                continue
             if not symbol.endswith(self.quote_currency):
                 continue
             base = symbol[: -len(self.quote_currency)]
@@ -108,6 +132,8 @@ class MexcClient(ExchangeClient):
         result: dict[str, Quote] = {}
         for item in items:
             symbol = str(item.get("symbol", ""))
+            if self._active_perp_symbols and symbol not in self._active_perp_symbols:
+                continue
             suffix = f"_{self.quote_currency}"
             if not symbol.endswith(suffix):
                 continue

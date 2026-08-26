@@ -163,6 +163,32 @@ class OpportunityEngine:
         requested_notional: Decimal,
         age_seconds: Decimal = ZERO,
     ) -> Opportunity | None:
+        if candidate.buy.quote != candidate.sell.quote:
+            return None
+        if (
+            buy_book.exchange != candidate.buy.exchange
+            or sell_book.exchange != candidate.sell.exchange
+            or buy_book.market != candidate.buy.market
+            or sell_book.market != candidate.sell.market
+            or buy_book.venue_symbol != candidate.buy.venue_symbol
+            or sell_book.venue_symbol != candidate.sell.venue_symbol
+        ):
+            return None
+        now = time.time()
+        if (
+            now - buy_book.received_at > self.config.stale_after_seconds
+            or now - sell_book.received_at > self.config.stale_after_seconds
+        ):
+            return None
+        if (
+            not buy_book.asks
+            or not buy_book.bids
+            or not sell_book.asks
+            or not sell_book.bids
+            or buy_book.bids[0].price >= buy_book.asks[0].price
+            or sell_book.bids[0].price >= sell_book.asks[0].price
+        ):
+            return None
         bought = buy_base_for_quote(buy_book, requested_notional)
         if bought is None:
             return None
