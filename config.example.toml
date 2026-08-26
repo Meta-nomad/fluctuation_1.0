@@ -1,4 +1,4 @@
-# Version 2.1: copy this file to config.toml and adjust it before running.
+# Version 2.2: copy this file to config.toml and adjust it before running.
 
 quote_currency = "USDT"
 # "*" discovers every available USDT pair automatically. Replace it with an

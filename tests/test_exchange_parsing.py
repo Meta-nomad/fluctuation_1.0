@@ -197,6 +197,45 @@ class ExchangeParsingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(quotes["BTC"].quantity_multiplier, Decimal("0.01"))
         self.assertEqual(quotes["BTC"].bid_size, Decimal("0.20"))
 
+    async def test_okx_excludes_tradfi_ticker_collisions(self) -> None:
+        http = RouteHTTP(
+            {
+                "/public/instruments": {
+                    "code": "0",
+                    "data": [
+                        {
+                            "instId": "QNT-USDT-SWAP",
+                            "ctVal": "1",
+                            "ctMult": "1",
+                            "state": "live",
+                            "settleCcy": "USDT",
+                            "ctType": "linear",
+                            "instCategory": "3",
+                        },
+                        {
+                            "instId": "BTC-USDT-SWAP",
+                            "ctVal": "0.01",
+                            "ctMult": "1",
+                            "state": "live",
+                            "settleCcy": "USDT",
+                            "ctType": "linear",
+                            "instCategory": "1",
+                        },
+                    ],
+                },
+                "/market/tickers": {
+                    "code": "0",
+                    "data": [
+                        {"instId": "QNT-USDT-SWAP", "bidPx": "54", "bidSz": "100", "askPx": "54.1", "askSz": "100"},
+                        {"instId": "BTC-USDT-SWAP", "bidPx": "100", "bidSz": "100", "askPx": "101", "askSz": "100"},
+                    ],
+                },
+            }
+        )
+        client = OkxClient(http, ("*",), "USDT", 60)
+        quotes = await client.fetch_perp_quotes()
+        self.assertEqual(set(quotes), {"BTC"})
+
     async def test_mexc_loads_contract_value(self) -> None:
         http = RouteHTTP(
             {

@@ -35,6 +35,11 @@ class OkxClient(ExchangeClient):
             state = str(item.get("state", "live")).lower()
             settle = str(item.get("settleCcy", self.quote_currency)).upper()
             contract_type = str(item.get("ctType", "linear")).lower()
+            # OKX reuses crypto-like symbols for TradFi derivatives. For
+            # example, QNT-USDT-SWAP can represent QNT equity while QNTUSDT on
+            # crypto venues represents Quant. The API documents category 1 as
+            # crypto, 3 as stocks, 4 commodities, 5 FX and 6 bonds.
+            instrument_category = str(item.get("instCategory", "1"))
             if not (
                 len(parts) == 3
                 and parts[1] == self.quote_currency
@@ -42,6 +47,7 @@ class OkxClient(ExchangeClient):
                 and state == "live"
                 and settle == self.quote_currency
                 and contract_type == "linear"
+                and instrument_category in {"", "1"}
             ):
                 continue
             self._active_perp_symbols.add(symbol)
