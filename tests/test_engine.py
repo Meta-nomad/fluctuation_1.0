@@ -3,6 +3,7 @@ from __future__ import annotations
 import tempfile
 import time
 import unittest
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 
@@ -126,6 +127,68 @@ class OrderBookMathTests(unittest.TestCase):
 
 
 class OpportunityMathTests(unittest.TestCase):
+    def test_rejects_confirmed_same_ticker_collision(self) -> None:
+        config = replace(
+            make_config(),
+            symbols=("*",),
+            ambiguous_symbols=("AI",),
+            exchanges={
+                "binance": ExchangeSettings(True, D("10"), D("5")),
+                "okx": ExchangeSettings(True, D("10"), D("5")),
+            },
+        )
+        engine = OpportunityEngine(config)
+        binance_ai = replace(
+            quote("binance", MarketKind.SPOT, "0.0183", "0.0184"),
+            base="AI",
+            venue_symbol="AIUSDT",
+        )
+        okx_ai = replace(
+            quote("okx", MarketKind.SPOT, "0.0201", "0.0202"),
+            base="AI",
+            venue_symbol="AI-USDT",
+        )
+        self.assertEqual(engine.find_candidates([binance_ai, okx_ai]), [])
+
+    def test_accepts_matching_explicit_asset_identities(self) -> None:
+        config = replace(
+            make_config(),
+            symbols=("*",),
+            ambiguous_symbols=("AI",),
+            exchanges={
+                "mexc": ExchangeSettings(True, D("10"), D("5")),
+                "okx": ExchangeSettings(True, D("10"), D("5")),
+            },
+        )
+        engine = OpportunityEngine(config)
+        mexc_ai = replace(
+            quote("mexc", MarketKind.SPOT, "0.0200", "0.0201"),
+            base="AI",
+            venue_symbol="AIUSDT",
+        )
+        okx_ai = replace(
+            quote("okx", MarketKind.SPOT, "0.0210", "0.0211"),
+            base="AI",
+            venue_symbol="AI-USDT",
+        )
+        candidates = engine.find_candidates([mexc_ai, okx_ai])
+        self.assertEqual(len(candidates), 1)
+        self.assertTrue(candidates[0].asset_verified)
+
+    def test_blocked_transfer_asset_only_disables_spot(self) -> None:
+        config = replace(make_config(), blocked_spot_symbols=("BTC",))
+        engine = OpportunityEngine(config)
+        spot = [
+            quote("alpha", MarketKind.SPOT, "99.9", "100"),
+            quote("beta", MarketKind.SPOT, "101", "101.1"),
+        ]
+        perp = [
+            quote("alpha", MarketKind.PERP, "99.9", "100"),
+            quote("beta", MarketKind.PERP, "101", "101.1"),
+        ]
+        self.assertEqual(engine.find_candidates(spot), [])
+        self.assertEqual(len(engine.find_candidates(perp)), 1)
+
     def test_never_compares_usdt_with_usdc(self) -> None:
         engine = OpportunityEngine(make_config())
         usdt = quote("alpha", MarketKind.PERP, "99", "100")

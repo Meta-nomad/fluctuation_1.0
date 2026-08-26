@@ -84,6 +84,32 @@ def config(path: Path) -> ScannerConfig:
 
 
 class ServiceIntegrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_unverified_spot_is_measured_but_not_alertable(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            "os.environ",
+            {"TELEGRAM_BOT_TOKEN": "", "TELEGRAM_CHAT_ID": ""},
+        ):
+            guarded = replace(
+                config(Path(directory) / "scan.sqlite3"),
+                symbols=("*",),
+                trusted_symbols=(),
+                min_alert_net_bps=D("1"),
+                unverified_alert_min_net_bps=D("1"),
+                allow_unverified_spot_alerts=False,
+            )
+            service = ScannerService(guarded)
+            service.clients = {
+                "binance": FakeVenue("binance", "99.9", "100"),
+                "bybit": FakeVenue("bybit", "102", "102.1"),
+            }
+            try:
+                result = await service.scan_once()
+                self.assertGreater(len(result.opportunities), 0)
+                self.assertFalse(result.opportunities[0].asset_verified)
+                self.assertEqual(result.alertable, 0)
+            finally:
+                await service.close()
+
     async def test_full_scan_records_depth_adjusted_opportunities(self) -> None:
         with tempfile.TemporaryDirectory() as directory, patch.dict(
             "os.environ",

@@ -170,7 +170,14 @@ class ScannerService:
                     to_record.append(item)
                     self._last_recorded[item.key] = now
                 alert_threshold = self.config.alert_threshold_bps(candidate.buy.base)
+                unverified_spot_blocked = (
+                    candidate.kind.value == "spot_spot"
+                    and not item.asset_verified
+                    and not self.config.allow_unverified_spot_alerts
+                )
                 if (
+                    not unverified_spot_blocked
+                    and
                     item.net_bps >= alert_threshold
                     and item.age_seconds >= Decimal(str(self.config.min_alert_age_seconds))
                 ):

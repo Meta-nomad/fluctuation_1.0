@@ -71,11 +71,19 @@ class Candidate:
     sell: Quote
     approximate_score_bps: Decimal
     funding_projection_bps: Decimal = ZERO
+    asset_verified: bool = True
 
     @property
     def key(self) -> str:
         return ":".join(
-            (self.kind, self.buy.pair, self.buy.exchange, self.sell.exchange)
+            (
+                self.kind,
+                self.buy.pair,
+                self.buy.exchange,
+                self.buy.venue_symbol,
+                self.sell.exchange,
+                self.sell.venue_symbol,
+            )
         )
 
 

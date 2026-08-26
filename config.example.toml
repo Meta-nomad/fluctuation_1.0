@@ -1,10 +1,23 @@
-# Version 2.2: copy this file to config.toml and adjust it before running.
+# Version 2.3: copy this file to config.toml and adjust it before running.
 
 quote_currency = "USDT"
 # "*" discovers every available USDT pair automatically. Replace it with an
 # explicit list such as ["BTC", "ETH"] to return to watchlist mode.
 symbols = ["*"]
 excluded_symbols = []
+
+# Symbols that are known to be reused by unrelated projects. They are compared
+# only when both venue instruments have an explicit identity below.
+ambiguous_symbols = ["AI"]
+
+# Temporary operational blocks for spot transfer arbitrage. ONE and RVN are
+# disabled because their networks were under incident/rollback restrictions in
+# August 2026. Remove a symbol only after deposits and withdrawals resume.
+blocked_spot_symbols = ["ONE", "RVN"]
+
+# Never alert on an unknown spot asset until its identity has been verified.
+# It will still be measured and stored as CHECK_TOKEN for research.
+allow_unverified_spot_alerts = false
 
 # Only these automatic-universe assets use the normal alert threshold. Other
 # assets are still scanned and stored, but require unverified_alert_min_net_bps.
@@ -75,3 +88,8 @@ perp_taker_bps = 5.0
 enabled = true
 spot_taker_bps = 10.0
 perp_taker_bps = 6.0
+
+[asset_identities]
+"binance:spot:AIUSDT" = "sleepless-ai"
+"okx:spot:AI-USDT" = "gensyn"
+"mexc:spot:AIUSDT" = "gensyn"

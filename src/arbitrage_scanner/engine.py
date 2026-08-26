@@ -7,6 +7,7 @@ from decimal import Decimal
 from typing import Iterable
 
 from .config import ScannerConfig
+from .identity import AssetIdentityRegistry
 from .models import (
     BPS,
     ONE,
@@ -23,6 +24,10 @@ from .models import (
 class OpportunityEngine:
     def __init__(self, config: ScannerConfig) -> None:
         self.config = config
+        self.identities = AssetIdentityRegistry(
+            config.asset_identity_overrides,
+            config.ambiguous_symbols,
+        )
 
     def find_candidates(self, quotes: Iterable[Quote]) -> list[Candidate]:
         groups: dict[tuple[MarketKind, str, str], list[Quote]] = defaultdict(list)
@@ -34,9 +39,18 @@ class OpportunityEngine:
 
         candidates: dict[str, Candidate] = {}
         for (market, _base, _quote), items in groups.items():
+            if (
+                market == MarketKind.SPOT
+                and _base.upper() in self.config.blocked_spot_symbols
+            ):
+                continue
             for buy, sell in itertools.permutations(items, 2):
                 if buy.exchange == sell.exchange or buy.ask <= ZERO or sell.bid <= ZERO:
                     continue
+                same_asset, identity_verified = self.identities.compare(buy, sell)
+                if not same_asset:
+                    continue
+                asset_verified = identity_verified or self.config.asset_verified(_base)
                 price_gap_bps = (sell.bid / buy.ask - ONE) * BPS
                 if price_gap_bps > self.config.max_candidate_gross_bps:
                     # Extreme discrepancies in an automatically discovered
@@ -60,6 +74,7 @@ class OpportunityEngine:
                         approximate_score_bps=self._approximate_net_bps(
                             OpportunityKind.SPOT_SPOT, buy, sell, price_gap_bps, ZERO
                         ),
+                        asset_verified=asset_verified,
                     )
                     candidates[candidate.key] = candidate
                     continue
@@ -79,6 +94,7 @@ class OpportunityEngine:
                         # Convergence time is unknown, so a price-gap alert does
                         # not assume that today's funding persists for 24 hours.
                         funding_projection_bps=ZERO,
+                        asset_verified=asset_verified,
                     )
                     candidates[candidate.key] = candidate
 
@@ -97,6 +113,7 @@ class OpportunityEngine:
                             sell=sell,
                             approximate_score_bps=approximate,
                             funding_projection_bps=funding_bps,
+                            asset_verified=asset_verified,
                         )
                         candidates[candidate.key] = candidate
 
@@ -253,7 +270,7 @@ class OpportunityEngine:
             net_bps=net_bps,
             net_profit=net_profit,
             age_seconds=age_seconds,
-            asset_verified=self.config.asset_verified(candidate.buy.base),
+            asset_verified=candidate.asset_verified,
             capital_required=capital_required,
             return_on_capital_bps=return_on_capital_bps,
         )

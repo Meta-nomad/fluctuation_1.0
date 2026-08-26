@@ -60,6 +60,10 @@ class ScannerConfig:
     record_interval_seconds: float = 0.0
     unverified_alert_min_net_bps: Decimal = Decimal("100")
     retention_days: int = 45
+    ambiguous_symbols: tuple[str, ...] = ("AI",)
+    blocked_spot_symbols: tuple[str, ...] = ()
+    asset_identity_overrides: dict[str, str] | None = None
+    allow_unverified_spot_alerts: bool = False
 
     def fee_bps(self, exchange: str, market: str) -> Decimal:
         settings = self.exchanges[exchange]
@@ -165,6 +169,19 @@ def load_config(path: str | Path) -> ScannerConfig:
             raw.get("unverified_alert_min_net_bps", 100)
         ),
         retention_days=int(raw.get("retention_days", 45)),
+        ambiguous_symbols=tuple(
+            str(item).upper() for item in raw.get("ambiguous_symbols", ["AI"])
+        ),
+        blocked_spot_symbols=tuple(
+            str(item).upper() for item in raw.get("blocked_spot_symbols", [])
+        ),
+        asset_identity_overrides={
+            str(key): str(value)
+            for key, value in raw.get("asset_identities", {}).items()
+        },
+        allow_unverified_spot_alerts=bool(
+            raw.get("allow_unverified_spot_alerts", False)
+        ),
     )
     _validate(config)
     return config
