@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -24,6 +24,25 @@ class MarketSettings:
     spot: bool
     perpetual: bool
     funding: bool
+
+
+@dataclass(frozen=True, slots=True)
+class PaperSettings:
+    enabled: bool = True
+    initial_balance: Decimal = Decimal("1000")
+    notional_per_leg: Decimal = Decimal("450")
+    entry_min_net_bps: Decimal = Decimal("100")
+    entry_min_age_seconds: float = 10.0
+    exit_gap_bps: Decimal = Decimal("20")
+    stop_widening_bps: Decimal = Decimal("150")
+    max_hold_seconds: int = 3600
+    max_open_trades: int = 2
+    cooldown_seconds: int = 1800
+    extra_slippage_bps: Decimal = Decimal("3")
+    summary_interval_seconds: int = 60
+    projection_min_hours: Decimal = Decimal("24")
+    projection_min_trades: int = 5
+    require_asset_verified: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +83,7 @@ class ScannerConfig:
     blocked_spot_symbols: tuple[str, ...] = ()
     asset_identity_overrides: dict[str, str] | None = None
     allow_unverified_spot_alerts: bool = False
+    paper: PaperSettings = field(default_factory=PaperSettings)
 
     def fee_bps(self, exchange: str, market: str) -> Decimal:
         settings = self.exchanges[exchange]
@@ -124,6 +144,7 @@ def load_config(path: str | Path) -> ScannerConfig:
     if not database_path.is_absolute():
         database_path = (config_path.parent / database_path).resolve()
 
+    paper_raw = raw.get("paper", {})
     config = ScannerConfig(
         quote_currency=str(raw.get("quote_currency", "USDT")).upper(),
         symbols=tuple(str(item).upper() for item in raw.get("symbols", [])),
@@ -182,6 +203,33 @@ def load_config(path: str | Path) -> ScannerConfig:
         allow_unverified_spot_alerts=bool(
             raw.get("allow_unverified_spot_alerts", False)
         ),
+        paper=PaperSettings(
+            enabled=bool(paper_raw.get("enabled", True)),
+            initial_balance=_d(paper_raw.get("initial_balance", 1000)),
+            notional_per_leg=_d(paper_raw.get("notional_per_leg", 450)),
+            entry_min_net_bps=_d(paper_raw.get("entry_min_net_bps", 100)),
+            entry_min_age_seconds=float(
+                paper_raw.get("entry_min_age_seconds", 10)
+            ),
+            exit_gap_bps=_d(paper_raw.get("exit_gap_bps", 20)),
+            stop_widening_bps=_d(paper_raw.get("stop_widening_bps", 150)),
+            max_hold_seconds=int(paper_raw.get("max_hold_seconds", 3600)),
+            max_open_trades=int(paper_raw.get("max_open_trades", 2)),
+            cooldown_seconds=int(paper_raw.get("cooldown_seconds", 1800)),
+            extra_slippage_bps=_d(paper_raw.get("extra_slippage_bps", 3)),
+            summary_interval_seconds=int(
+                paper_raw.get("summary_interval_seconds", 60)
+            ),
+            projection_min_hours=_d(
+                paper_raw.get("projection_min_hours", 24)
+            ),
+            projection_min_trades=int(
+                paper_raw.get("projection_min_trades", 5)
+            ),
+            require_asset_verified=bool(
+                paper_raw.get("require_asset_verified", False)
+            ),
+        ),
     )
     _validate(config)
     return config
@@ -208,3 +256,17 @@ def _validate(config: ScannerConfig) -> None:
         raise ValueError("retention_days must be at least 1")
     if sum(1 for item in config.exchanges.values() if item.enabled) < 2:
         raise ValueError("Enable at least two exchanges for cross-exchange scanning")
+    paper = config.paper
+    if paper.initial_balance <= 0 or paper.notional_per_leg <= 0:
+        raise ValueError("paper balances and notionals must be positive")
+    if paper.notional_per_leg * 2 > paper.initial_balance:
+        raise ValueError("paper.notional_per_leg needs two funded legs")
+    if min(
+        paper.entry_min_age_seconds,
+        paper.max_hold_seconds,
+        paper.cooldown_seconds,
+        paper.summary_interval_seconds,
+    ) < 0:
+        raise ValueError("paper timing values must not be negative")
+    if paper.max_open_trades < 1 or paper.projection_min_trades < 1:
+        raise ValueError("paper trade limits must be positive")

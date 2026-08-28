@@ -1,4 +1,4 @@
-# Version 2.3: copy this file to config.toml and adjust it before running.
+# Version 3.0 paper: copy this file to config.toml and adjust it before running.
 
 quote_currency = "USDT"
 # "*" discovers every available USDT pair automatically. Replace it with an
@@ -23,7 +23,8 @@ allow_unverified_spot_alerts = false
 # assets are still scanned and stored, but require unverified_alert_min_net_bps.
 trusted_symbols = ["BTC", "ETH", "SOL", "XRP", "BNB", "DOGE", "ADA", "AVAX", "LINK", "LTC"]
 
-notional_buckets = [100, 250, 500, 1000, 2500]
+# 450 matches the default paper notional for one leg of a $1000 account.
+notional_buckets = [100, 250, 450, 1000, 2500]
 
 poll_interval_seconds = 5.0
 http_timeout_seconds = 8.0
@@ -68,6 +69,31 @@ perpetual = true
 # Automatic mode focuses on executable price gaps. Funding can be enabled for
 # a manually reviewed symbol list.
 funding = false
+
+[paper]
+# Public-data simulation only. This module has no order-placement code.
+enabled = true
+initial_balance = 1000.0
+# Two independently collateralized legs: $450 long + $450 short, $100 buffer.
+notional_per_leg = 450.0
+# Open only after a depth-adjusted signal survives and clears all modeled costs.
+entry_min_net_bps = 100.0
+entry_min_age_seconds = 10.0
+# Close when the executable unwind gap converges to 0.20% or less.
+exit_gap_bps = 20.0
+# Emergency paper stop if the gap widens another 1.50 percentage points.
+stop_widening_bps = 150.0
+max_hold_seconds = 3600
+max_open_trades = 2
+cooldown_seconds = 1800
+# Additional penalty on every one of the four simulated fills.
+extra_slippage_bps = 3.0
+summary_interval_seconds = 60
+# Railway logs show no monthly projection until both conditions are satisfied.
+projection_min_hours = 24.0
+projection_min_trades = 5
+# Safe for paper research; set true before interpreting rare tickers as tradeable.
+require_asset_verified = false
 
 [exchanges.binance]
 enabled = true

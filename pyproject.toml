@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "crypto-arbitrage-scanner"
-version = "0.2.3"
-description = "Public-data cross-exchange crypto arbitrage scanner and shadow recorder"
+name = "cex-perp-arbitrage-paper"
+version = "0.3.0"
+description = "Public-data cross-exchange perpetual arbitrage scanner with paper execution"
 requires-python = ">=3.11"
 dependencies = []
 

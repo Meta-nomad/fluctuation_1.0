@@ -312,3 +312,19 @@ def sell_base_for_quote(book: OrderBook, base_quantity: Decimal) -> Decimal | No
     if remaining > tolerance:
         return None
     return proceeds
+
+
+def buy_quote_for_base(book: OrderBook, base_quantity: Decimal) -> Decimal | None:
+    """Walk asks and return quote cost for an exact base quantity."""
+    remaining = base_quantity
+    cost = ZERO
+    for level in book.asks:
+        if remaining <= ZERO:
+            break
+        take_base = min(remaining, level.quantity)
+        cost += take_base * level.price
+        remaining -= take_base
+    tolerance = max(Decimal("0.000000000001"), base_quantity * Decimal("0.000000001"))
+    if remaining > tolerance:
+        return None
+    return cost

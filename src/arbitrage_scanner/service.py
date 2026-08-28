@@ -13,6 +13,7 @@ from .exchanges.base import ExchangeClient
 from .http_client import HTTPClient
 from .models import Candidate, MarketKind, Opportunity, OrderBook, Quote
 from .notifier import TelegramNotifier
+from .paper import PaperTrader
 from .storage import Storage
 
 
@@ -27,6 +28,8 @@ class ScanResult:
     errors: int
     recorded: int = 0
     alertable: int = 0
+    paper_opened: int = 0
+    paper_closed: int = 0
 
 
 class ScannerService:
@@ -39,6 +42,7 @@ class ScannerService:
         self.clients = self._build_clients()
         self.engine = OpportunityEngine(config)
         self.storage = Storage(config.database_path)
+        self.paper = PaperTrader(config, self.storage)
         self.notifier = TelegramNotifier(
             self.http,
             cooldown_seconds=config.alert_cooldown_seconds,
@@ -97,12 +101,14 @@ class ScannerService:
         return quotes, errors
 
     async def _fetch_books(
-        self, candidates: list[Candidate]
+        self, candidates: list[Candidate], extra_quotes: list[Quote] | None = None
     ) -> tuple[dict[tuple[str, MarketKind, str], OrderBook], int]:
         requested: dict[tuple[str, MarketKind, str], Quote] = {}
         for candidate in candidates:
             for quote in (candidate.buy, candidate.sell):
                 requested[(quote.exchange, quote.market, quote.venue_symbol)] = quote
+        for quote in extra_quotes or []:
+            requested[(quote.exchange, quote.market, quote.venue_symbol)] = quote
 
         keys = list(requested)
         tasks = [
@@ -135,7 +141,9 @@ class ScannerService:
         quotes, errors = await self.fetch_quotes()
         candidates = self.engine.find_candidates(quotes)
         self._update_candidate_ages(candidates)
-        books, book_errors = await self._fetch_books(candidates)
+        books, book_errors = await self._fetch_books(
+            candidates, self.paper.required_quotes(quotes)
+        )
         errors += book_errors
 
         opportunities: list[Opportunity] = []
@@ -199,6 +207,7 @@ class ScannerService:
             await asyncio.gather(
                 *(self.notifier.notify(item) for item in best_alerts.values())
             )
+        paper_cycle = self.paper.process(opportunities, books, now=now)
 
         return ScanResult(
             quotes=len(quotes),
@@ -209,25 +218,32 @@ class ScannerService:
             errors=errors,
             recorded=len(to_record),
             alertable=len(best_alerts),
+            paper_opened=paper_cycle.opened,
+            paper_closed=paper_cycle.closed,
         )
 
     async def run_forever(self) -> None:
         LOGGER.info(
-            "Scanner started: exchanges=%s universe=%s telegram=%s",
+            "Scanner started: exchanges=%s universe=%s telegram=%s paper=%s balance=%s",
             ",".join(self.clients),
             "AUTO" if self.config.auto_discover else ",".join(self.config.symbols),
             "on" if self.notifier.enabled else "off",
+            "on" if self.paper.enabled else "off",
+            self.config.paper.initial_balance,
         )
         while True:
             started = time.monotonic()
             try:
                 result = await self.scan_once()
                 LOGGER.info(
-                    "scan quotes=%d candidates=%d recorded=%d alertable=%d errors=%d",
+                    "scan quotes=%d candidates=%d recorded=%d alertable=%d "
+                    "paper_opened=%d paper_closed=%d errors=%d",
                     result.quotes,
                     result.candidates,
                     result.recorded,
                     result.alertable,
+                    result.paper_opened,
+                    result.paper_closed,
                     result.errors,
                 )
                 for item in result.opportunities[:3]:

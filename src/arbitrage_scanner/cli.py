@@ -5,6 +5,8 @@ import asyncio
 import json
 import logging
 import sys
+import time
+from decimal import Decimal
 from pathlib import Path
 
 from .config import load_config
@@ -30,6 +32,10 @@ def build_parser() -> argparse.ArgumentParser:
     report_parser.add_argument("--config", default="config.toml")
     report_parser.add_argument("--hours", type=float, default=24.0)
     report_parser.add_argument("--limit", type=int, default=20)
+
+    subparsers.add_parser(
+        "paper-report", help="Show the persistent paper account and realized PnL"
+    ).add_argument("--config", default="config.toml")
     return parser
 
 
@@ -114,6 +120,42 @@ def command_report(config_path: str, hours: float, limit: int) -> int:
     return 0
 
 
+def command_paper_report(config_path: str) -> int:
+    config = load_config(config_path)
+    storage = Storage(config.database_path)
+    try:
+        storage.ensure_paper_account(config.paper.initial_balance)
+        stats = storage.paper_stats()
+    finally:
+        storage.close()
+    elapsed_hours = Decimal(str(max(0.0, time.time() - stats.started_at))) / Decimal(
+        "3600"
+    )
+    print(
+        f"balance=${stats.balance:.2f} realized=${stats.realized_pnl:+.4f} "
+        f"available=${stats.available_capital:.2f} reserved=${stats.reserved_capital:.2f}"
+    )
+    print(
+        f"open={stats.open_trades} closed={stats.closed_trades} "
+        f"wins={stats.wins} losses={stats.losses} runtime={elapsed_hours:.2f}h"
+    )
+    if (
+        elapsed_hours >= config.paper.projection_min_hours
+        and stats.closed_trades >= config.paper.projection_min_trades
+        and elapsed_hours > 0
+    ):
+        monthly_pnl = stats.realized_pnl / (elapsed_hours / Decimal("24")) * Decimal(
+            "30"
+        )
+        monthly_pct = monthly_pnl / stats.initial_balance * Decimal("100")
+        print(
+            f"naive_30d_projection=${monthly_pnl:+.2f} ({monthly_pct:+.2f}%)"
+        )
+    else:
+        print("naive_30d_projection=INSUFFICIENT_DATA (requires 24h and 5 closes)")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
@@ -123,6 +165,8 @@ def main(argv: list[str] | None = None) -> int:
             return asyncio.run(command_run(args.config))
         if args.command == "report":
             return command_report(args.config, args.hours, args.limit)
+        if args.command == "paper-report":
+            return command_paper_report(args.config)
         return 1
     except KeyboardInterrupt:
         print("Stopped.", file=sys.stderr)
